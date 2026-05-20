@@ -1,0 +1,3 @@
+# git
+
+A Git repository.
