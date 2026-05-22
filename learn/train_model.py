@@ -9,15 +9,11 @@ warnings.filterwarnings('ignore')
 
 import torch, torch.nn as nn, torch.optim as optim
 from torch.utils.data import Dataset, DataLoader
+from torch.utils.tensorboard import SummaryWriter
 import kagglehub, pandas as pd, numpy as np
-import matplotlib
-import matplotlib.pyplot as plt
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
-
-matplotlib.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei']
-matplotlib.rcParams['axes.unicode_minus'] = False
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 BASE = os.path.dirname(__file__)
@@ -142,11 +138,21 @@ EP = 200
 tl, vl = [], []
 best = float('inf')
 
+# TensorBoard 日志目录
+log_dir = os.path.join(BASE, 'runs', 'steam_model')
+writer = SummaryWriter(log_dir=log_dir)
+print(f"TensorBoard log: {log_dir}")
+
 for ep in range(EP):
     tr_l = train_ep(model, tr_ld, criterion, opt, device)
     vl_l = eval_ep(model, vl_ld, criterion, device)
     sched.step(vl_l)
     tl.append(tr_l); vl.append(vl_l)
+
+    # 记录到 TensorBoard
+    writer.add_scalars('Loss', {'train': tr_l, 'val': vl_l}, ep)
+    writer.add_scalar('LR', opt.param_groups[0]['lr'], ep)
+
     if vl_l < best: best = vl_l; best_sd = {k:v.cpu().clone() for k,v in model.state_dict().items()}
     if (ep+1)%25==0:
         print(f"  E{ep+1:3d}/{EP} | Tr:{tr_l:.4f} Vl:{vl_l:.4f} | LR:{opt.param_groups[0]['lr']:.6f}")
@@ -223,120 +229,83 @@ er2f = r2_score(et[mask_e], ep[mask_e]); emaef = mean_absolute_error(et[mask_e],
 print(f"  Full:   R2={er2:.4f}  MAE={emae:.0f}  RMSE={ermse:.0f}")
 print(f"  Filter: R2={er2f:.4f}  MAE={emaef:.0f}")
 
-# ======================== 7. 可视化报告 ========================
+# ======================== 7. TensorBoard 可视化 ========================
 print("\n" + "="*55)
-print("Part 5: 生成可视化报告")
+print("Part 5: TensorBoard 可视化日志")
 print("="*55)
 
-fig, ax = plt.subplots(2, 3, figsize=(20, 12))
-fig.suptitle('Steam 游戏受欢迎程度预测 — 最终模型报告', fontsize=16, fontweight='bold')
+# --- 记录验证集 & 外部测试集指标 ---
+writer.add_scalars('Metrics/R2', {'Validation': vr2, 'External': er2}, 0)
+writer.add_scalars('Metrics/MAE', {'Validation': vmae, 'External': emae}, 0)
+writer.add_scalars('Metrics/RMSE', {'Validation': vrmse, 'External': ermse}, 0)
+# 外部集过滤版
+writer.add_scalars('Metrics/R2_Filtered', {'External_Filtered': er2f}, 0)
+writer.add_scalars('Metrics/MAE_Filtered', {'External_Filtered': emaef}, 0)
 
-# 1: 训练损失曲线
-a = ax[0,0]
-a.plot(tl, color='#2196F3', alpha=0.7, lw=1, label='训练损失')
-a.plot(vl, color='#FF5722', alpha=0.9, lw=1.5, label='验证损失')
-bep = np.argmin(vl)
-a.axvline(bep, color='green', ls='--', alpha=0.5, label=f'最佳轮次 (第{bep+1}轮)')
-a.set(xlabel='训练轮次', ylabel='Huber 损失', title='训练损失曲线')
-a.legend(); a.grid(alpha=0.3)
+# --- 残差直方图 ---
+rv = vp - vt
+re = ep[mask_e] - et[mask_e]
+writer.add_histogram('Residuals/Validation', np.clip(rv, -50000, 50000), 0)
+writer.add_histogram('Residuals/External', np.clip(re, -50000, 50000), 0)
 
-# 2: 验证集预测 vs 真实值
-a = ax[0,1]
-a.scatter(vt, vp, alpha=0.4, s=12, c='#2196F3', ec='none')
-mx = max(vt.max(), vp.max())
-a.plot([0, mx], [0, mx], 'r--', lw=2, label='完美预测线')
-a.set(xlabel='真实推荐数', ylabel='预测推荐数',
-      title=f'验证集 (R$^2$={vr2:.3f}, MAE={vmae:.0f})')
-a.legend(); a.grid(alpha=0.3)
-
-# 3: 外部测试集预测 vs 真实值
-a = ax[0,2]
-n = min(800, len(et)); idx = np.random.choice(len(et), n, replace=False)
-a.scatter(et[idx], ep[idx], alpha=0.5, s=15, c='#FF5722', ec='none')
-mxe = max(et[idx].max(), ep[idx].max())
-a.plot([0, mxe], [0, mxe], 'r--', lw=2, label='完美预测线')
-a.set(xlabel='真实推荐数', ylabel='预测推荐数',
-      title=f'外部测试集 — Steam Top 1495 (R$^2$={er2:.3f})')
-a.legend(); a.grid(alpha=0.3)
-
-# 4: 残差分布
-a = ax[1,0]
-rv = vp - vt; re = ep[mask_e] - et[mask_e]
-a.hist(np.clip(rv, -50000, 50000), bins=60, alpha=0.6, color='#2196F3',
-       label=f'验证集 (标准差={rv.std():.0f})')
-a.hist(np.clip(re, -50000, 50000), bins=60, alpha=0.6, color='#FF5722',
-       label=f'外部集 (标准差={re.std():.0f})')
-a.axvline(0, color='black', ls='--', lw=1.5)
-a.set(xlabel='残差 (预测值 - 真实值)', ylabel='频数', title='残差分布对比')
-a.legend(); a.grid(alpha=0.3, axis='y')
-
-# 5: 按推荐量级分组的 R²
-a = ax[1,1]
+# --- 按推荐量级分组的 R² ---
 bins = [0, 100, 500, 2000, 10000, 1000000]
-labs = ['0-100', '100-500', '500-2千', '2千-1万', '1万+']
+labs = ['0-100', '100-500', '500-2k', '2k-10k', '10k+']
 
 def grp_r2(true, pred, bins, labs):
     b = pd.cut(true, bins=bins, labels=labs)
-    return [r2_score(true[b==lb], pred[b==lb]) if (b==lb).sum()>5 else np.nan for lb in labs]
+    return {lb: r2_score(true[b==lb], pred[b==lb]) if (b==lb).sum()>5 else 0.0 for lb in labs}
 
 vr2s = grp_r2(vt, vp, bins, labs)
 er2s = grp_r2(et[mask_e], ep[mask_e], bins, labs)
 
-x = np.arange(len(labs)); w = 0.35
-a.bar(x-w/2, vr2s, w, label='验证集 R$^2$', color='#2196F3', alpha=0.85)
-a.bar(x+w/2, er2s, w, label='外部集 R$^2$', color='#FF5722', alpha=0.85)
-a.set(xlabel='推荐数范围', ylabel='R$^2$ 分数', title='不同推荐量级下的 R$^2$ 对比')
-a.set_xticks(x); a.set_xticklabels(labs)
-a.legend(); a.grid(alpha=0.3, axis='y'); a.axhline(0, color='black', lw=0.8)
+for lb in labs:
+    writer.add_scalars(f'R2_by_Bucket/{lb}', {'Validation': vr2s.get(lb, 0), 'External': er2s.get(lb, 0)}, 0)
 
-# 6: 综合总结表
-a = ax[1,2]; a.axis('off')
-summary = f"""
-{'='*40}
-          最终模型报告
-{'='*40}
+# --- 模型参数直方图 ---
+for name, param in model.named_parameters():
+    writer.add_histogram(f'ModelParams/{name}', param.data.cpu().numpy(), 0)
 
-训练数据:
-  mexwell/steamgames (共71K)
-  使用: {len(df):,} 款游戏 (推荐>0)
-  特征: 共 {INPUT_DIM} 个
-    - 10 个数值特征 (价格, 最高在线,
-      媒体评分, 成就数, DLC数,
-      游玩时长, 年龄限制, 3个平台)
-    - {len(top_genres)} 个游戏类型独热编码
-    - {len(top_cats)} 个分类标签独热编码
+# --- 文本摘要 ---
+summary_text = f"""
+模型训练报告
+{'='*50}
+
+训练数据: mexwell/steamgames (共71K)
+使用: {len(df):,} 款游戏 (推荐>0)
+特征: 共 {INPUT_DIM} 个
+  - 10 个数值特征 (价格, 最高在线, 媒体评分, 成就数, DLC数, 游玩时长, 年龄限制, 3平台)
+  - {len(top_genres)} 个游戏类型独热编码
+  - {len(top_cats)} 个分类标签独热编码
 
 验证集 (同分布, 15%):
-  R$^2$  = {vr2:>12.4f}
-  MAE  = {vmae:>12.0f}
-  RMSE = {vrmse:>12.0f}
+  R²  = {vr2:>10.4f}
+  MAE  = {vmae:>10.0f}
+  RMSE = {vrmse:>10.0f}
 
-外部测试集 (跨数据集):
-  Steam Top 1495 Games
-  样本数 = {len(df_ext):>12,}
-  R$^2$  = {er2:>12.4f}
-  MAE  = {emae:>12.0f}
+外部测试集 (跨数据集, Steam Top 1495):
+  样本数 = {len(df_ext):>10,}
+  R²  = {er2:>10.4f}
+  MAE  = {emae:>10.0f}
+  RMSE = {ermse:>10.0f}
+  过滤后 (<500k) R² = {er2f:.4f}, MAE = {emaef:.0f}
 
-模型架构:
-  [{INPUT_DIM}]->256->128->64->32->[1]
+模型架构: [{INPUT_DIM}]->256->128->64->32->[1]
   批量归一化 + ReLU + Dropout
-  HuberLoss + AdamW + 学习率调度
+  HuberLoss + AdamW + ReduceLROnPlateau
 
+最佳验证损失: {best:.4f}
 目标变量: log1p(推荐数)
-
-关键预测特征:
-  最高同时在线、媒体评分、
-  成就数、游玩时长、价格
-{'='*40}
 """
-a.text(0.04, 0.95, summary, transform=a.transAxes, fontsize=7.5, va='top',
-       fontfamily='monospace', bbox=dict(boxstyle='round', fc='#FFF9C4', alpha=0.9))
+writer.add_text('Report/Summary', summary_text, 0)
 
-plt.tight_layout()
-rp = os.path.join(BASE, 'model_report.png')
-plt.savefig(rp, dpi=150, bbox_inches='tight')
-plt.close()
-print(f"Report saved: {rp}")
+# --- 记录模型图 ---
+sample_input = torch.FloatTensor(X_tr[:64]).to(device)
+writer.add_graph(model, sample_input)
+
+writer.close()
+print(f"TensorBoard 日志已保存至: {log_dir}")
+print("运行 'tensorboard --logdir=runs' 查看可视化")
 
 print("\n" + "="*55)
 print("ALL DONE — Model trained and evaluated!")
