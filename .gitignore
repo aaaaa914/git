@@ -3,3 +3,13 @@
 /.vs/
 /CMakeUserPresets.json
 *.user
+/build-*.tar
+/.zig-cache/
+*.vmdk
+*.vmx
+*.rar
+*.zip
+*.exe
+*.pptx
+*.pdf
+*.jpg
