@@ -26,15 +26,16 @@ function FreeGiB([string]$Path) {
 }
 
 # The first release with the VMSA-2025-0004 fixes.
-$baseline = [version]'17.6.2'
+$baseline = [version]'17.6.3'
 function VersionVerdict([string]$Name, [string]$Text) {
-    if ($Text -match '(\d+(\.\d+)*)') { $version = [version]$Matches[1] } else { $version = $null }
+    $version = $null
+    if ($Text -match '\b(\d+(?:\.\d+){1,3})\b') { [void][version]::TryParse($Matches[1], [ref]$version) }
     if ($null -eq $version) {
         Report WARN $Name "Unrecognized version '$Text'. Compare it with the Broadcom release notes."
     } elseif ($version -lt $baseline) {
-        Report WARN $Name "$Text predates 17.6.2 and is affected by VMSA-2025-0004. Prefer the current release."
+        Report WARN $Name "$Text predates the Workstation 17.6.3 fix for VMSA-2025-0004. Check the current release."
     } else {
-        Report PASS $Name "$Text includes the VMSA-2025-0004 fixes."
+        Report PASS $Name "$Text meets the historical 17.6.3 baseline. Check current advisories separately."
     }
 }
 
@@ -44,8 +45,11 @@ function Setting($Map, [string]$Name) {
 
 function Read-Vmx([string]$Path) {
     $map = @{}
-    # The course file is GBK. Default keeps non-ASCII folder names readable.
-    foreach ($line in [IO.File]::ReadAllLines($Path, [Text.Encoding]::Default)) {
+    $encoding = [Text.Encoding]::UTF8
+    if ([IO.File]::ReadLines($Path) | Select-Object -First 3 | Select-String '^\s*\.encoding\s*=\s*"GBK"') {
+        $encoding = [Text.Encoding]::GetEncoding(936)
+    }
+    foreach ($line in [IO.File]::ReadAllLines($Path, $encoding)) {
         if ($line -match '^\s*([^#=\s][^=]*?)\s*=\s*"(.*)"\s*$') { $map[$Matches[1].ToLower()] = $Matches[2] }
     }
     $map
@@ -73,7 +77,7 @@ if ($totalGiB -lt 4) {
     Report PASS memory "$totalGiB GiB RAM."
 }
 if ($system.HypervisorPresent) {
-    Report INFO virtualization 'A hypervisor is running (Hyper-V, VBS or WSL2). Workstation then uses Host VBS mode: it works, with slower graphics and disk.'
+    Report INFO virtualization 'A hypervisor is present. Verify guest startup in Workstation.'
 } elseif ($processors | Where-Object { $_.VirtualizationFirmwareEnabled }) {
     Report PASS virtualization 'Intel VT-x or AMD-V is enabled in firmware.'
 } else {
@@ -125,7 +129,7 @@ if ($Installer) {
                 Report FAIL installer "The file does not match the expected SHA-256 $Sha256."
             }
         }
-        if ($signature.Status -eq 'Valid' -and $signer -match 'CN=Broadcom Inc\b|VMware, Inc') {
+        if ($signature.Status -eq 'Valid' -and $signer -match '(?:^|,\s*)CN=(?:Broadcom Inc|"VMware, Inc\.?")(?=,|$)') {
             Report PASS installer "Authenticode signature is valid. Signer: $signer"
         } else {
             Report FAIL installer "Signature status is $($signature.Status), signer $signer. Do not run this file; take the installer from Broadcom."
@@ -151,8 +155,18 @@ if ($Vmx) {
         }
         $hostPath = Setting $settings 'sharedfolder0.hostpath'
         if ($hostPath) {
-            if (Test-Path -LiteralPath $hostPath -PathType Container) {
-                Report PASS vm "Shared folder '$(Setting $settings 'sharedfolder0.guestname')' points to an existing folder."
+            if ((Setting $settings 'isolation.tools.hgfs.disable') -eq 'TRUE' -or
+                (Setting $settings 'sharedfolder.maxnum') -eq '0' -or
+                (Setting $settings 'sharedfolder0.present') -ne 'TRUE' -or
+                (Setting $settings 'sharedfolder0.enabled') -ne 'TRUE' -or
+                (Setting $settings 'sharedfolder0.readaccess') -eq 'FALSE') {
+                Report WARN vm 'HGFS or share 0 is disabled in the saved VMX. Check the live guest and Always enabled.'
+            } elseif (Test-Path -LiteralPath $hostPath -PathType Container) {
+                Report PASS vm "Share 0 is configured. Verify the mount and source in the guest."
+                if ($Share -and (Test-Path -LiteralPath $Share -PathType Container) -and
+                    (Get-Item -LiteralPath $Share).FullName.TrimEnd('\') -ne (Get-Item -LiteralPath $hostPath).FullName.TrimEnd('\')) {
+                    Report FAIL share 'The requested export directory differs from share 0 in the VMX.'
+                }
             } else {
                 Report WARN vm "The shared folder $hostPath does not exist on this host."
             }
@@ -167,6 +181,8 @@ if ($Vmx) {
             Report WARN vm 'No SCSI 0:0 disk is configured.'
         } elseif (-not (Test-Path -LiteralPath (Join-Path $folder $descriptor))) {
             Report FAIL vm "Disk descriptor $descriptor is missing."
+        } elseif ((Get-Item -LiteralPath (Join-Path $folder $descriptor)).Length -gt 1MB) {
+            Report WARN vm 'Skipping non-text disk descriptor. Inspect the disk with Workstation.'
         } else {
             $missing = @()
             $count = 0
@@ -189,13 +205,15 @@ if ($Vmx) {
         }
         $locks = @(Get-ChildItem -LiteralPath $folder -Directory -Filter '*.lck' -ErrorAction SilentlyContinue)
         if ($locks.Count) {
-            Report WARN vm "$($locks.Count) lock folder(s) exist. The VM is running or was not closed cleanly."
+            Report INFO vm "$($locks.Count) lock folder(s) present. Verify the live VM with vmrun list; do not remove locks."
         } else {
-            Report PASS vm 'No lock folders. The VM is not running.'
+            Report INFO vm 'No lock folders detected.'
         }
         $needed = [math]::Round($memMiB / 1024 + 1, 1)
-        if ($freeGiB -lt $needed) {
-            Report WARN memory "The guest needs about $needed GiB free. Only $freeGiB GiB are free now."
+        if ($locks.Count -eq 0 -and $freeGiB -lt $needed) {
+            Report WARN memory "Before boot, allow about $needed GiB free. Only $freeGiB GiB are free now."
+        } elseif ($freeGiB -lt 1) {
+            Report WARN memory "Low available host RAM ($freeGiB GiB). Avoid starting another VM."
         }
         $vmFree = FreeGiB $vmxPath
         if ($null -ne $vmFree -and $vmFree -lt 10) {

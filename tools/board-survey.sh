@@ -19,22 +19,20 @@ sec date
 date
 
 sec identity
-uname -a
-cat /proc/version 2>/dev/null
-cat /proc/cmdline 2>/dev/null
+uname -srm
 cat /etc/os-release 2>/dev/null
 if [ -r /sys/firmware/devicetree/base/model ]; then
     tr -d '\000' < /sys/firmware/devicetree/base/model
     echo
 fi
-cpu='^(Processor|model name|Hardware|Revision|Serial|Model)'
+cpu='^(Processor|model name|Hardware|Revision|Model)'
 grep -E "$cpu" /proc/cpuinfo 2>/dev/null | sort -u
 grep -E '^(MemTotal|MemFree)' /proc/meminfo 2>/dev/null
 
 sec storage
 cat /proc/mtd 2>/dev/null
 ls /dev/mtd* /dev/mmcblk* /dev/sd? 2>/dev/null
-df -h 2>/dev/null
+df -h / /tmp 2>/dev/null
 
 sec loader-and-libraries
 ls -l /lib/ld* /usr/lib/ld* 2>/dev/null
@@ -58,29 +56,25 @@ for fb in /sys/class/graphics/fb*; do
 done
 
 sec input
-cat /proc/bus/input/devices 2>/dev/null
+grep -E '^(N:|H:|B:)' /proc/bus/input/devices 2>/dev/null
 ls -l /dev/input 2>/dev/null
 for ev in /sys/class/input/event*; do
     [ -d "$ev" ] || continue
     echo "$ev"
     show name "$ev/name"
     show device_name "$ev/device/name"
-    show ev "$ev/capabilities/ev"
-    show key "$ev/capabilities/key"
-    show abs "$ev/capabilities/abs"
+    for cap in ev key abs; do
+        show "$cap" "$ev/device/capabilities/$cap"
+    done
 done
 
 sec processes
-ps 2>/dev/null
+for proc in /proc/[0-9]*/comm; do
+    [ -r "$proc" ] && cat "$proc" 2>/dev/null
+done | sort -u
 
 sec startup
-grep -v '^#' /etc/inittab 2>/dev/null
 ls /etc/init.d 2>/dev/null
-
-sec kernel-log
-pat='lcd|fb|display|panel|backlight|pwm|touch|ft5'
-pat="$pat|goodix|gt9|ads7846|tsc|input:|s5p6818|soc"
-dmesg 2>/dev/null | grep -i -E "$pat" | head -n 60
 
 sec tools-on-board
 for c in sh bash busybox rx sx chmod ls cat cp mv kill top free dmesg

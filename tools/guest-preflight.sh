@@ -1,6 +1,6 @@
 #!/bin/sh
 # Read-only inventory of the course Ubuntu guest or any Linux host.
-# Run with "sh tools/guest-preflight.sh [SHARE_DIR]". No root, network or files needed.
+# Run with "sh tools/guest-preflight.sh [EXPORTED_SOURCE_DIR]".
 # Exit status is 1 when a FAIL line was printed.
 set -u
 export LC_ALL=C
@@ -11,7 +11,7 @@ pass() { printf '[PASS] %s: %s\n' "$1" "$2"; }
 warn() { printf '[WARN] %s: %s\n' "$1" "$2"; warns=$((warns + 1)); }
 fail() { printf '[FAIL] %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 info() { printf '[INFO] %s: %s\n' "$1" "$2"; }
-one_line() { printf '%s\n' "$@" | head -n 1; }
+one_line() { head -n 1; }
 
 info system "user $(id -un), home $HOME, now $(date '+%Y-%m-%d %H:%M %Z')"
 info system "$(uname -srm)"
@@ -38,7 +38,7 @@ else
     warn disk "Could not measure the free space under $HOME."
 fi
 
-for tool in gcc make file readelf; do
+for tool in gcc make file readelf sha256sum; do
     if command -v "$tool" >/dev/null 2>&1; then
         pass tools "$tool: $(command -v "$tool")"
     else
@@ -51,13 +51,17 @@ if command -v cmake >/dev/null 2>&1; then
 fi
 
 cross=${ARM_CC:-arm-linux-gcc}
-if ! command -v "$cross" >/dev/null 2>&1 && [ -x /usr/local/arm/5.4.0/usr/bin/arm-linux-gcc ]; then
+if [ -z "${ARM_CC:-}" ] && ! command -v "$cross" >/dev/null 2>&1 && [ -x /usr/local/arm/5.4.0/usr/bin/arm-linux-gcc ]; then
     cross=/usr/local/arm/5.4.0/usr/bin/arm-linux-gcc
 fi
 if command -v "$cross" >/dev/null 2>&1; then
     cross=$(command -v "$cross")
-    pass arm "$cross"
-    info arm "$("$cross" -dumpmachine 2>/dev/null) | $("$cross" --version 2>/dev/null | one_line)"
+    target=$("$cross" -dumpmachine 2>/dev/null) || target=
+    case "$target" in
+        arm*-linux-*) pass arm "$cross" ;;
+        *) fail arm "Expected the course ARM32 Linux compiler, got '${target:-unknown}'. Check ARM_CC." ;;
+    esac
+    info arm "$target | $("$cross" --version 2>/dev/null | one_line)"
     # Syntax only: nothing is written. board.c needs these three headers for the target.
     if printf '#include <linux/fb.h>\n#include <linux/input.h>\n#include <poll.h>\nint main(void) { return 0; }\n' \
         | "$cross" -std=c99 -Wall -Wextra -Werror -x c -fsyntax-only - >/dev/null 2>&1; then
@@ -77,7 +81,7 @@ if command -v vmware-hgfsclient >/dev/null 2>&1; then
         warn share 'No shared folder is enabled. VM Settings > Options > Shared Folders > Always enabled.'
     fi
 else
-    warn share 'vmware-hgfsclient is missing. VMware Tools is not installed in this guest.'
+    warn share 'vmware-hgfsclient is missing or not on PATH.'
 fi
 if command -v vmhgfs-fuse >/dev/null 2>&1; then
     pass share "vmhgfs-fuse: $(command -v vmhgfs-fuse)"
@@ -95,14 +99,20 @@ else
     warn share '/mnt/hgfs does not exist. VMware Tools is required for shared folders.'
 fi
 if command -v pgrep >/dev/null 2>&1 && pgrep -x vmtoolsd >/dev/null 2>&1; then
-    info share 'vmtoolsd is running. The host can run commands in this guest with vmrun.'
+    info share 'vmtoolsd is running. Guest authentication is a separate check.'
 fi
 if [ -n "${1:-}" ]; then
-    if [ -r "$1/examples/hello.c" ]; then
-        pass share "$1 exposes examples/hello.c"
+    if [ -f "$1/examples/hello.c" ] && [ -r "$1/examples/hello.c" ] && [ -s "$1/examples/hello.c" ]; then
+        pass source "$1 exposes examples/hello.c"
         info share "Next: (cd $1 && sh tools/course-check.sh)"
+        if command -v findmnt >/dev/null 2>&1; then
+            case "$(findmnt -no FSTYPE -T "$1" 2>/dev/null)" in
+                *hgfs*) pass share 'Source is on a mounted VMware shared folder.' ;;
+                *) warn share 'Readable local source does not verify the VMware share.' ;;
+            esac
+        fi
     else
-        fail share "$1 does not contain examples/hello.c. Export the commit on the host first."
+        fail source "$1 lacks a readable examples/hello.c. Export the commit on the host first."
     fi
 fi
 
