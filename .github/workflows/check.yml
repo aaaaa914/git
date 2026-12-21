@@ -1,0 +1,35 @@
+name: Panel checks
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check course scripts and run the native hello program
+        if: runner.os == 'Linux'
+        run: |
+          sh -n tools/course-check.sh
+          sh -n tools/build-arm.sh
+          sh tools/course-check.sh --host-only
+      - name: Configure
+        run: cmake -S . -B build -DGEC_STRICT=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
