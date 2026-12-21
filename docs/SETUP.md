@@ -36,3 +36,25 @@ sh tools/course-check.sh
 按课程第 2 讲第 8 至 15 页检查实际板卡和串口。只在硬件已确认后配置终端，根据设备管理器选端口。记录板端 `uname -m`、`cat /proc/bus/input/devices`、`ls -l /dev/fb* /dev/input/event*`、`ls /lib/ld*`，对照 hello-arm 的 ELF 和动态加载器。条件允许时用 readelf 检查板上原生程序，确认 ABI。
 
 选用已授权且支持 XMODEM 的终端。在开发板独立测试目录内选择未占用文件名，执行 `rx hello-arm`，发送同一文件，完成后 `chmod +x hello-arm` 和 `./hello-arm`。保存实际输出。未确认设备归属前不要写帧缓冲或安装串口驱动。
+
+## 5　预检与普查脚本
+
+tools 下三个脚本只读取信息，不安装软件，不改任何配置。输出统一为 PASS、WARN、FAIL、INFO 四种行，出现 FAIL 时退出码为 1。每台电脑、每个来宾、每块板各运行一次并保留结果，删去个人路径和用户名后再提交。脚本固化了第 1、2、4 步的检查，不能替代在实板上运行程序。
+
+Windows 宿主机在仓库根目录运行，对应第 1、2 步。安装前带 `-Installer` 核对安装包，安装后去掉该参数再运行一次确认版本。`-Sha256` 只在拿到发布方摘要时使用。
+
+```powershell
+.\tools\host-preflight.ps1 -Installer 'D:\下载\VMware安装包.exe' -Vmx 'D:\GEC\1.Ubuntu\Ubuntu18.04.4\Ubuntu18.04.4-x64.vmx' -Share 'D:\share'
+```
+
+脚本报告系统位数与版本、内存、固件虚拟化、各盘剩余空间、Workstation 的版本与授权服务、安装包的数字签名和版本、课程镜像的磁盘文件与网卡及共享目录设置，以及 git、VS Code、CMake。电脑已启用 Hyper-V、内核隔离或 WSL2 时只提示 Workstation 将运行在较慢的兼容模式，不要求关闭这些功能。
+
+课程虚拟机在共享目录内的版本根目录运行，对应第 1 节第 4 步和第 2 节。
+
+```sh
+sh tools/guest-preflight.sh "$PWD"
+```
+
+脚本报告发行版、架构、可用内存和磁盘、gcc 与 binutils、交叉编译器及其能否为板端找到 linux/fb.h 和 linux/input.h、共享目录是否已启用并可读，以及是否有网卡处于连接状态。
+
+板卡对应第 4 节。串口出现命令提示符后，用文本编辑器打开 tools/board-survey.sh，全选复制并整段粘贴到串口终端，回车执行。出现丢字符时按小节分段粘贴。脚本只打印信息，用来在传输任何文件之前确认动态加载器、帧缓冲格式和触控协议，读法见[硬件依据](HARDWARE.md)。课件标注串口为 RS-232，实测前按 RS-232 电平对待：只用 RS-232 线缆或 USB 转 RS-232 转换器连接，不要把 TTL 电平的串口模块接到板载 DB9。

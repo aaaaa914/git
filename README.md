@@ -7,7 +7,7 @@
 ## 新成员从这里开始
 
 1. 阅读[项目计划和任务划分](docs/PLAN.md)，在任务上说明负责范围。
-2. 按[环境搭建](docs/SETUP.md)完成虚拟机、共享目录、原生编译、交叉编译和板上 hello 验证。
+2. 按[环境搭建](docs/SETUP.md)完成虚拟机、共享目录、原生编译、交叉编译和板上 hello 验证。每台电脑、每个来宾和每块板先用 tools 中的预检脚本自检，见该文档第 5 节。
 3. 参照[架构与接口](docs/ARCHITECTURE.md)选择模块，在电脑上运行下列检查。等待板卡时可先做主机测试。
 4. 参照[板端验收表](docs/HARDWARE.md)联调。合并前执行[协作清单](CONTRIBUTING.md)。
 
@@ -39,6 +39,7 @@ mkdir -p build
 | 路径 | 用途 |
 | --- | --- |
 | examples、tools | 环境验收、共享导出和构建脚本 |
+| tools 下的预检与普查脚本 | 宿主机、课程虚拟机和板卡的只读自检，输出 PASS、WARN、FAIL、INFO |
 | include/gec、src | 可复用的纯 C 绘图和输入模块 |
 | demo | 自检规则、画面与电脑回放入口 |
 | platform/linux | fbdev、evdev 设备适配与板端入口 |
