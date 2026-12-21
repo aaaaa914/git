@@ -29,14 +29,14 @@ tools/board-survey.sh 只打印信息。先用它确认设备归属，再传输�
 
 | 输出段 | 示例 | 含义与动作 |
 | --- | --- | --- |
-| loader-and-libraries | `/lib/ld-linux.so.3` | 与 hello-arm 打印的 interpreter 相同才能直接运行。不同即为 ABI 不一致，记录 `ls /lib` 后另找匹配的工具链 |
+| loader-and-libraries | `/lib/ld-linux.so.3` | 动态程序要求板端能解析该路径。另须核对架构、浮点 ABI、所需库版本及板端实际运行结果 |
 | display | `virtual_size: 800,480`、`bits_per_pixel: 32`、`stride: 3200` | 宽 800、每像素 4 字节时行长 3200 表示没有行尾填充。行长更大表示有填充，核心库按行长写入，无需改动。每像素位数不是 16 或 32 时需要新增格式。通道位域由 `gec_board --probe` 的 R、G、B 字段进一步确认 |
-| input 的 abs | 只有一个字，如 `3` 或 `11000003` | 没有 32 号以上的轴，只有 ABS_X、ABS_Y 等，属单点协议，现有适配可用 |
-| input 的 abs | 两个字，第一个字带 `200000` 和 `400000` 两位，如 `2618000 0` | 有 ABS_MT_POSITION_X 和 Y，属多点协议，需要新增适配 |
-| input 的 key | 第一个字带 `400` 这一位，如 `400 0 0 0 0 0 0 0 0 0 0` | 设备能上报 BTN_TOUCH，满足代码要求 |
+| input 的 abs | 最右一个字的最低两位均置位 | 支持 ABS_X、ABS_Y。还须确认 BTN_TOUCH 和有效量程 |
+| input 的 abs | 位 53 和 54 置位 | 支持多点 X、Y。若同时有单点兼容事件，可先测试现有适配。只有多点事件时再扩展 |
+| input 的 key | 第 330 位为 1 | 表示支持 BTN_TOUCH，仍需核对同一设备的绝对轴 |
 | processes、startup | 有界面程序在运行 | 它可能同时在写屏。运行自检前先确认能停止它，并记下恢复方法 |
 
-能力位每个字是一个 32 位字的十六进制，按从高到低排列，开头全为零的字省略。编号 0 至 31 的事件落在最后一个字里，ABS_X 为 0，ABS_Y 为 1。47 至 63 号的多点轴落在倒数第二个字里，ABS_MT_POSITION_X 为 53，ABS_MT_POSITION_Y 为 54。BTN_TOUCH 编号 330，落在从右数第 11 个字的第 10 位。完整定义见内核头文件 input-event-codes.h。
+读取 `/sys/class/input/eventN/device/capabilities/`。位图按高字到低字输出，字宽取决于内核和兼容模式，不要只凭分组数识别协议。BTN_TOUCH 在 32 位分组中位于从右数第 11 组的位 10，在 64 位分组中位于第 6 组的位 10。位号从 0 开始。参考[内核实现](https://codebrowser.dev/linux/linux/drivers/input/input.c.html)和[输入事件定义](https://docs.kernel.org/input/event-codes.html)，以实板 `--probe` 查询为准。
 
 ## 每台板复制以下模板填写
 

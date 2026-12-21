@@ -21,6 +21,16 @@
 
 在 Ubuntu 检查 `ls /mnt/hgfs/share`，进入上一步打印的版本目录，确认能看到 examples/hello.c。若目录为空，先核对虚拟机设置，再检查 `vmware-hgfsclient` 和 `command -v vmhgfs-fuse`。仍失败才按安装说明第 17 至 23 页排查 VMware Tools。
 
+若目录在宿主机存在，但来宾看不到，检查本虚拟机“选项 → 共享文件夹”是否总是启用。已确认只暴露项目专用目录时，可用下列命令启用这台虚拟机已配置的共享。不要直接编辑正在运行的 VMX 或删除锁。命令中的变量应指向本机已安装的 vmrun.exe 和当前课程 VMX。
+
+```powershell
+& $vmrun -T ws list
+& $vmrun -T ws checkToolsState $vmx
+& $vmrun -T ws enableSharedFolders $vmx
+```
+
+来宾用 `findmnt -T "$PWD"` 核对实际文件系统。在已导出的源码目录运行 `sh tools/guest-preflight.sh "$PWD"`，检查挂载和源文件可读两项。普通本地目录中能看到 hello.c 不足以证明共享正常。
+
 ## 3　本机编译，再交叉编译
 
 在共享目录中的版本根目录运行以下命令。构建文件默认写入来宾的 ~/gec-build，避免共享目录执行权限导致误判。
@@ -31,6 +41,16 @@ sh tools/course-check.sh
 
 脚本先用 gcc 编译并运行 hello-host，检查输出 Hello, GEC!。随后用 arm-linux-gcc 生成 hello-arm，打印目标三元组、ELF 类型、浮点标志与解释器。默认按课程 ARM32 工具链验收。仅验证 Linux 主机时用 `sh tools/course-check.sh --host-only`。交叉编译器可通过 ARM_CC 指向另一份已核验的可执行文件。
 
+运行 `sh tools/build-arm.sh` 会依次执行上述检查并生成 gec_board 和 SHA256SUMS。多人联调时建议每个版本用独立输出目录，避免覆盖上一版。
+
+```sh
+export GEC_OUT="$HOME/gec-build/$(basename "$PWD")"
+sh tools/build-arm.sh
+(cd "$GEC_OUT" && sha256sum -c SHA256SUMS)
+```
+
+以 `readelf -l` 确认完整加载器路径。镜像中的 file 可能只打印路径前缀。若串口只回显输入，用 `printf 'GEC_%d\n' 42` 检查是否另有一行 GEC_42。没有独立输出时，不继续粘贴长脚本或启动传输。先核实串口归属和启动日志。
+
 ## 4　接板与验证
 
 按课程第 2 讲第 8 至 15 页检查实际板卡和串口。只在硬件已确认后配置终端，根据设备管理器选端口。记录板端 `uname -m`、`cat /proc/bus/input/devices`、`ls -l /dev/fb* /dev/input/event*`、`ls /lib/ld*`，对照 hello-arm 的 ELF 和动态加载器。条件允许时用 readelf 检查板上原生程序，确认 ABI。
@@ -39,7 +59,7 @@ sh tools/course-check.sh
 
 ## 5　预检与普查脚本
 
-tools 下三个脚本只读取信息，不安装软件，不改任何配置。输出统一为 PASS、WARN、FAIL、INFO 四种行，出现 FAIL 时退出码为 1。每台电脑、每个来宾、每块板各运行一次并保留结果，删去个人路径和用户名后再提交。脚本固化了第 1、2、4 步的检查，不能替代在实板上运行程序。
+三个脚本都不安装软件、不改设备配置。宿主机和来宾预检输出 PASS、WARN、FAIL、INFO，有 FAIL 时返回 1。板卡普查按章节列出可读取的事实，未读取到的字段仍待确认。原始输出留在本地，提交前删除个人路径、用户名和标识符。
 
 Windows 宿主机在仓库根目录运行，对应第 1、2 步。安装前带 `-Installer` 核对安装包，安装后去掉该参数再运行一次确认版本。`-Sha256` 只在拿到发布方摘要时使用。
 
