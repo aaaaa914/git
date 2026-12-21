@@ -1,0 +1,38 @@
+# 课程环境与验收顺序
+
+先执行第 1 至 4 步。共享正常时跳过 VMware Tools 重装。准备电脑、编译出文件、在板上运行分别验收。保留每一步的版本、命令输出和失败原因，删去个人路径、账号及设备序列号后再提交记录。
+
+## 1　宿主机与虚拟机
+
+1. 盘点现有 Workstation Pro、Ubuntu 虚拟机、VS Code 和可用磁盘。课程包 GEC.zip 的 readme.png 将第 1、2 目录列为准备项。只在本地展开所需文件。
+2. 参照 1.Ubuntu 内安装说明第 2 至 7 页。优先使用[博通官方修复版 Workstation Pro](https://support.broadcom.com/group/ecx/productdownloads?subfamily=VMware%20Workstation%20Pro&freeDownloads=true)。课件自带的 17.6.0 受[官方安全公告](https://brcm.tech/vmsa-2025-0004)影响。检查安装包数字签名，由本机用户确认许可、管理员授权和任何重启。保留现有系统安全设置。
+3. 展开 Ubuntu18.04.4.rar，留足约 10 GiB 及后续增长空间。用 Workstation 打开 Ubuntu18.04.4-x64.vmx，出现选择时选“我已复制该虚拟机”。先断开虚拟网卡，不要把含预置账号的旧系统暴露在网络上。登录方式见安装说明第 10 页，密码不进仓库。
+4. 在 Ubuntu 终端执行 `pwd`、`ls`、`uname -m`、`cat /etc/os-release`，记录发行版和机器架构。虚拟机架构只描述编译主机。
+
+## 2　编辑器与共享目录
+
+- 复用现有 VS Code，按 2.Code_Editor 的说明检查中文包和 Microsoft C/C++ 扩展。打开本仓库，不覆盖个人配置。
+- 只将专用目录映射为 `share`，选择“总是启用”。删除镜像自带的失效共享项，避免把用户主目录、.git 或整个磁盘提供给来宾系统。
+- 在 Windows 仓库根目录执行下列命令。按本机路径替换示例，该目录需预先存在。每个提交输出一个独立目录，重名时保留原目录。未提交的改动不会导出。
+
+```powershell
+.\tools\export-share.ps1 -Share 'D:\share'
+```
+
+在 Ubuntu 检查 `ls /mnt/hgfs/share`，进入上一步打印的版本目录，确认能看到 examples/hello.c。若目录为空，先核对虚拟机设置，再检查 `vmware-hgfsclient` 和 `command -v vmhgfs-fuse`。仍失败才按安装说明第 17 至 23 页排查 VMware Tools。
+
+## 3　本机编译，再交叉编译
+
+在共享目录中的版本根目录运行以下命令。构建文件默认写入来宾的 ~/gec-build，避免共享目录执行权限导致误判。
+
+```sh
+sh tools/course-check.sh
+```
+
+脚本先用 gcc 编译并运行 hello-host，检查输出 Hello, GEC!。随后用 arm-linux-gcc 生成 hello-arm，打印目标三元组、ELF 类型、浮点标志与解释器。默认按课程 ARM32 工具链验收。仅验证 Linux 主机时用 `sh tools/course-check.sh --host-only`。交叉编译器可通过 ARM_CC 指向另一份已核验的可执行文件。
+
+## 4　接板与验证
+
+按课程第 2 讲第 8 至 15 页检查实际板卡和串口。只在硬件已确认后配置终端，根据设备管理器选端口。记录板端 `uname -m`、`cat /proc/bus/input/devices`、`ls -l /dev/fb* /dev/input/event*`、`ls /lib/ld*`，对照 hello-arm 的 ELF 和动态加载器。条件允许时用 readelf 检查板上原生程序，确认 ABI。
+
+选用已授权且支持 XMODEM 的终端。在开发板独立测试目录内选择未占用文件名，执行 `rx hello-arm`，发送同一文件，完成后 `chmod +x hello-arm` 和 `./hello-arm`。保存实际输出。未确认设备归属前不要写帧缓冲或安装串口驱动。
