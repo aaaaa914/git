@@ -2,6 +2,8 @@
 # Exercise failures deterministically, even if a runner has a real ARM compiler.
 set -eu
 cd "$(dirname "$0")/.."
+# The cases below need a native compiler. Say so instead of failing at the first gcc call.
+command -v gcc >/dev/null 2>&1 || { echo 'gcc is not on PATH. This test needs a native compiler.' >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/report" && rmdir "$tmp"' EXIT
 expect_failure() {

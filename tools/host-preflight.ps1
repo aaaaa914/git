@@ -238,18 +238,27 @@ if ($code) {
 }
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $cmake = Get-Command cmake -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+$vsCpp = $null
+if (Test-Path -LiteralPath $vswhere) {
+    $vsCpp = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+        -property installationPath | Select-Object -First 1
+}
+if ($vsCpp) {
+    Report INFO tools "MSVC x86/x64 tools registered in $vsCpp"
+} else {
+    Report INFO tools 'No registered Visual Studio C++ installation detected. Verify the compiler with tools/check.ps1.'
+}
+$cmakePath = $null
 if ($cmake) {
     $cmakePath = $cmake.Source
 } elseif (Test-Path -LiteralPath $vswhere) {
     $cmakePath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
         -find 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe' | Select-Object -First 1
-} else {
-    $cmakePath = $null
 }
 if ($cmakePath) {
-    Report INFO tools "CMake and the MSVC toolchain are available for the host tests: $cmakePath"
+    Report INFO tools "CMake: $cmakePath"
 } else {
-    Report INFO tools 'No CMake or Visual Studio C++ tools. The host tests need them, the course VM does not.'
+    Report INFO tools 'CMake not found. The host tests need it, the course VM does not.'
 }
 
 if ($Share) {

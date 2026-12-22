@@ -38,10 +38,8 @@ jobs:
           $file = Join-Path $PWD 'tools\host-preflight.ps1'
           [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
           if ($errors.Count) { $errors | ForEach-Object { Write-Host $_ }; exit 1 }
-          # Exercise a known failure independently of the installed VMware version.
-          $report = powershell -NoProfile -File $file -Share (Join-Path $env:RUNNER_TEMP 'gec-missing-export')
-          if ($LASTEXITCODE -ne 1 -or !($report -match '^\[FAIL\] share:')) { throw 'Missing export was not reported' }
-          exit 0
+          .\tests\check-preflight.ps1
+          .\tools\serial-capture.ps1 -SelfTest
       - name: Configure
         run: cmake -S . -B build -DGEC_STRICT=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
