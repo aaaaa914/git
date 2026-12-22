@@ -11,7 +11,7 @@
 | 共享问题 | 起初主机路径存在但来宾的 /mnt/hgfs 为空。通过 vmrun 对当前 VM 启用专用共享，确认保存的 HGFS 开关和来宾中实际的 fuse.vmhgfs-fuse 挂载 |
 | 验收 | host-preflight 与 guest-preflight 各为 0 失败、0 警告。来宾可读取导出版本的 examples/hello.c。没有重启验证跨启动持久性 |
 
-## M1 编译已完成，实板运行待验证
+## M1 交叉编译基线 553162a
 
 - 来宾原生 gcc 7.4.0 编译并运行 hello-host，输出 `Hello, GEC!`。
 - 课程 Buildroot 2016.11 的 arm-linux-gcc 5.4.0 报告 arm-none-linux-gnueabi。两份 ARM 可执行文件为 32 位小端 EABI5，soft-float ABI。readelf 显示解释器为 /lib/ld-linux.so.3。此处只描述产物。
@@ -32,8 +32,8 @@
 | Linux 设备路径 | 在 x86_64 上对 /dev/null 运行 --probe，返回 1 且未写入，符合预期 |
 | sh tests/check-preflight.sh | 缺失编译器、错误源目录、误用原生 GCC 均被识别，板卡报告基本格式与敏感字段检查通过 |
 
-## T3 串口联调
+## T3 首次串口观察
 
 已识别 CH340，驱动版本 3.9.2024.9。原生接口能打开串口，GetCommState 返回 115200、8N1，重新设置参数时 SetCommState 报 Windows 错误 31。沿用已有配置时有输入回显，但没有看到 shell 提示符，标记命令也没有独立输出。不能仅凭回显认定命令已执行，也无法据此判定驱动是唯一原因。
 
-尚未传输程序、写屏或更改板端启动项。下一步在板端可安全操作时采集串口启动日志，先辨认控制台和登录状态。若只看到回显，检查前台应用是否占用串口，核实串口线、接口和实际控制台。确认 shell 后依次执行只读普查、ABI 比对、板端 hello 与受控显示测试。原始日志留在本地。
+后续经操作者确认中断了前台演示，获得了 shell 并完成旧版验收，见[板端记录](BOARD_RUN_2026-12-21.md)。新版本的离线结果单列在[验收记录](ACCEPTANCE.md)。

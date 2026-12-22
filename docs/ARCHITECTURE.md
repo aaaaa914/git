@@ -20,9 +20,9 @@ flowchart LR
 | --- | --- |
 | gec_surface_init | 借用从可见窗口起点开始的字节区，调用方保证生命周期。宽高为像素，stride 和 bytes 为字节。成功返回 0，失败不应继续绘图 |
 | gec_fill | 左上角为原点，矩形右边与下边不包含在内，超界裁剪。颜色输入 0x00RRGGBB，小端 RGB565 或 XRGB8888，高字节写满 |
-| GecFont | 定宽点阵字库描述：字形按行存储，每行最高位为最左像素，row_bytes = (width + 7) / 8，末字节超出 width 的位忽略。内建 gec_font_ascii8x16 覆盖 0x20–0x7e，8×16 单元，步进 8 像素 |
+| GecFont | 定宽点阵字库描述：字形按行存储，调用方负责提供至少 count × height × row_bytes 字节的有效存储。每行最高位为最左像素，row_bytes = (width + 7) / 8，末字节超出 width 的位忽略。内建 gec_font_ascii8x16 覆盖 0x20–0x7e，8×16 单元，步进 8 像素 |
 | gec_text_draw_glyph | 在 (x, y) 绘制一个字形单元并按画布裁剪；code 被字库覆盖返回 1，否则 0 且不绘制 |
-| gec_text_draw | 从 (x, y) 向右逐字节绘制文本，超出字库范围的字节只推进笔位不绘制；返回像素进给 |
+| gec_text_draw | 从 (x, y) 向右逐字节绘制文本，超出字库范围的字节只推进笔位不绘制；返回像素进给，最大为 INT_MAX |
 | gec_text_width | 返回 gec_text_draw 的像素进给，用于排版对齐 |
 | gec_touch_init | 使用驱动快照初始化 X、Y 的最小值、最大值、当前值和接触状态。若已按住，等抬起后再计数 |
 | gec_touch_feed | X、Y 可分开到达，CONTACT 记录接触状态，REPORT 结束一帧。仅按下沿产生 GEC_PRESS，坐标钳位到视口并按最近像素取整 |
