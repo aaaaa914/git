@@ -26,7 +26,20 @@ jobs:
         run: |
           sh -n tools/course-check.sh
           sh -n tools/build-arm.sh
+          sh -n tools/guest-preflight.sh
+          sh -n tools/board-survey.sh
           sh tools/course-check.sh --host-only
+          sh tests/check-preflight.sh
+      - name: Parse and run the host preflight
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $tokens = $null; $errors = $null
+          $file = Join-Path $PWD 'tools\host-preflight.ps1'
+          [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { $errors | ForEach-Object { Write-Host $_ }; exit 1 }
+          .\tests\check-preflight.ps1
+          .\tools\serial-capture.ps1 -SelfTest
       - name: Configure
         run: cmake -S . -B build -DGEC_STRICT=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
